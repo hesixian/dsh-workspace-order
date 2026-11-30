@@ -1,0 +1,20 @@
+# 依赖
+node_modules/
+
+# 覆盖率与临时文件
+coverage/
+.tmp/
+
+# 打包产物
+*.tgz
+
+# 编辑器 / 系统
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# 注意：lib/ 不忽略。
+# 本插件没有构建步骤，lib/index.js 与 lib/client.js 就是源码本身
+# （客户端 bundle 是手写的 window.__ModuleLoader__.load 包裹）。
