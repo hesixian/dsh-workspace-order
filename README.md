@@ -66,6 +66,16 @@ message 里说清成功条数与回滚结果。`aliases` 只有在全部 rename 
 
 ## 安装
 
+### 从 npm（推荐）
+
+```bash
+dsh plugin --profile web add dsh-workspace-order
+```
+
+再把 `dsh-workspace-order` 加进 `~/.dsh/profiles/web/package.json` 的 `dsh.profile.bundles` 数组。
+
+也可以在 DSH 的**插件市场**里搜 `workspace-order` 直接安装（市场的安装名取自本仓库名，两者一致）。
+
 ### 从本地源码（`link:`）
 
 ```bash
@@ -146,6 +156,24 @@ window.__ModuleLoader__.load({ id: '<包名>', factory: (require) => { /* ... */
 
 `require("react")` 走宿主共享模块表，所以不能用 JSX，组件一律 `React.createElement`。
 
+## 发版
+
+首次发布必须由人完成（npm 规定首次发布要 2FA）：
+
+```bash
+npm login
+npm publish
+```
+
+之后由 `.github/workflows/publish.yml` 走 npm 的 **trusted publishing（OIDC）**，无需任何 token：
+
+```bash
+# 改好 package.json 的 version，提交后
+git tag v0.1.1 && git push origin v0.1.1
+```
+
+前提是在 npm 包页 → Settings → Trusted publishing 里登记本仓库与 `publish.yml`（一次性）。
+
 ## 目录结构
 
 ```
@@ -158,6 +186,7 @@ cordis.patch.yml  bundle patch：插入 id 为 workspace-order 的 Host 行
 scripts/          命令行修复脚本
 test/             node --test 用例
 docs/             设计文档
+.github/          CI（Node 20/22/24 × 三平台）与 OIDC 发版 workflow
 ```
 
 ## 已知限制
