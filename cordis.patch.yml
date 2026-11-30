@@ -3,4 +3,4 @@
 # 行 name 与包名逐字一致。
 - insert:
     - id: workspace-order
-      name: '@hesixian/dsh-plugin-workspace-order'
+      name: 'dsh-workspace-order'

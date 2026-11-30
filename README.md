@@ -75,7 +75,7 @@ dsh plugin --profile web add link:D:/code/dsh-workspace-order
 再把包名加进 `~/.dsh/profiles/web/package.json` 的 `dsh.profile.bundles` 数组：
 
 ```json
-"@hesixian/dsh-plugin-workspace-order"
+"dsh-workspace-order"
 ```
 
 ### 从 GitHub
