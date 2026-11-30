@@ -1,0 +1,61 @@
+{
+  "name": "@hesixian/dsh-plugin-workspace-order",
+  "version": "0.1.0",
+  "description": "DSH Web 侧栏的工作区排序管理器：大面板拖拽排序、置顶区、重名目录加父目录前缀、按项目族配色，顺序直接写回 Host registry。",
+  "private": true,
+  "license": "MIT",
+  "author": "hesixian",
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./package.json": "./package.json"
+  },
+  "files": [
+    "lib",
+    "cordis.patch.yml",
+    "scripts",
+    "test",
+    "docs",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=20.6.0"
+  },
+  "scripts": {
+    "test": "node --test"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "deepseek-harness",
+    "cordis",
+    "workspace",
+    "sidebar",
+    "workspace-order"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hesixian/dsh-workspace-order.git"
+  },
+  "homepage": "https://github.com/hesixian/dsh-workspace-order#readme",
+  "bugs": {
+    "url": "https://github.com/hesixian/dsh-workspace-order/issues"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-layout",
+        "@deepseek-ai/dsh-client-ui-renderer",
+        "@deepseek-ai/dsh-client-ui-sidebar",
+        "@deepseek-ai/dsh-client-ui-slots"
+      ],
+      "platform": "web"
+    }
+  }
+}

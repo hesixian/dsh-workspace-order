@@ -1,0 +1,6 @@
+# 工作区排序插件的 bundle patch：一条 Host 行，持有 /plugins/workspace-order/api 路由。
+# 行 id 只用本包自己的命名空间——loader 全局一 id 一行（later wins），撞 id 会静默丢行；
+# 行 name 与包名逐字一致。
+- insert:
+    - id: workspace-order
+      name: '@hesixian/dsh-plugin-workspace-order'
