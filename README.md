@@ -66,31 +66,32 @@ message 里说清成功条数与回滚结果。`aliases` 只有在全部 rename 
 
 ## 安装
 
-三种装法都能用，按当前可用性排序。
+三种装法都可用。
 
-### 从 GitHub（现在就能装，推荐）
+### 从 npm（推荐）
+
+```bash
+dsh plugin --profile web add dsh-workspace-order
+```
+
+再把 `dsh-workspace-order` 加进 `~/.dsh/profiles/web/package.json` 的 `dsh.profile.bundles` 数组。
+
+装好后也可在 DSH 的**插件市场**里搜 `workspace-order`（市场的安装名取自本仓库名，与包名一致）。
+
+### 从 GitHub
 
 ```bash
 dsh plugin --profile web add github:hesixian/dsh-workspace-order
 ```
 
 本插件**没有任何构建步骤**，`lib/` 就是源码，所以 git 安装不需要 `prepare` 脚本，装完即为可运行状态。
+适合跟随 `main` 的最新提交（npm 上是正式版本）。
 
-然后把包名加进 `~/.dsh/profiles/web/package.json` 的 `dsh.profile.bundles` 数组：
+同样要把包名加进 `dsh.profile.bundles`：
 
 ```json
 "dsh-workspace-order"
 ```
-
-### 从 npm（暂存待批准）
-
-```bash
-dsh plugin --profile web add dsh-workspace-order
-```
-
-同样要把 `dsh-workspace-order` 加进 `dsh.profile.bundles`。装好后可在 DSH 的**插件市场**里搜 `workspace-order`（市场的安装名取自本仓库名，与包名一致）。
-
-> ⚠️ 首发版本正在走 npm 的 staged 审核，审核通过前 registry 上的 `latest` 仍是一个空占位版本（`0.0.0-stage`）。**在 `npm view dsh-workspace-order version` 返回 `0.1.0` 之前，请用上面的 GitHub 装法。**
 
 ### 从本地源码（`link:`，开发用）
 
