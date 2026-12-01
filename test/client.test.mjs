@@ -268,3 +268,189 @@ test('重名治理：目标名从路径推导，可清掉历史遗留的 " (2)"'
   // 首次记录的原文不被后来的 current 覆盖
   assert.equal(server.config.aliases.a.original, 'psgs-server')
 })
+
+// ---- 会话搜索（搜索框同时搜会话） ----
+
+const WORKSPACES = [
+  { id: 'a', path: 'D:\\code\\广排\\psgs-server', title: '广排/psgs-server', family: '广排', sessionCount: 1 },
+]
+const CONFIG = { version: 1, pinned: [], aliases: {}, familyColors: {} }
+
+/** 比防抖窗口多留一点余量，避免用例在慢机器上卡在边界。 */
+const DEBOUNCE_WAIT = 320
+
+/** 假 sessions 服务：search 记录调用，list 只提供标题快照。 */
+function makeSessions(handler, rows) {
+  const calls = []
+  return {
+    calls,
+    service: {
+      searchResultLimit: 20,
+      search: (query, signal) => {
+        calls.push({ query, signal })
+        return handler(query)
+      },
+      list: { getSnapshot: () => ({ items: rows }) },
+    },
+  }
+}
+
+const HIT_ROWS = [
+  { sessionId: 'sess-abcdef123456', title: '排查登录问题' },
+]
+
+function okResult(items, hasMore = false) {
+  return Promise.resolve({ ok: true, value: { items, hasMore } })
+}
+
+/** 输入框按 value 触发 onChange，模拟真实键入。 */
+function typeQuery(vdom, value) {
+  const input = collect(vdom, (node) => node.type === 'input')[0]
+  assert.ok(input, '没找到搜索框')
+  input.props.onChange({ target: { value } })
+}
+
+test('会话搜索：有关键词时渲染「会话匹配」区，空查询不发请求', async () => {
+  const mod = freshModule()
+  makeHost(WORKSPACES, CONFIG)
+  const fake = makeSessions(() => okResult([
+    { sessionId: 'sess-abcdef123456', snippet: '……请你排查登录失败的日志……' },
+    { sessionId: 'sess-zzzz99998888', snippet: '……另一个命中……' },
+  ]), HIT_ROWS)
+  const opened = []
+  const uiWorkspace = { openSession: (id) => opened.push(id) }
+  const page = () => mod.WorkspaceOrderPage({ sessions: fake.service, uiWorkspace })
+
+  let vdom = render(page)
+  await settle()
+  vdom = render(page)
+
+  // 空查询：不发搜索请求，也不渲染会话区
+  assert.equal(fake.calls.length, 0, '空查询不应发搜索请求')
+  assert.equal(textOf(vdom).includes('会话匹配'), false)
+
+  typeQuery(vdom, '登录')
+  vdom = render(page)
+  // 防抖窗口内还没发请求
+  assert.equal(fake.calls.length, 0, '防抖窗口内不应发请求')
+
+  await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_WAIT))
+  await settle()
+  vdom = render(page)
+
+  assert.equal(fake.calls.length, 1)
+  assert.equal(fake.calls[0].query, '登录')
+  assert.ok(fake.calls[0].signal, '搜索应带上 AbortSignal')
+
+  const text = textOf(vdom)
+  assert.match(text, /会话匹配（2）/)
+  // 标题来自列表快照；快照里没有该会话时退回 sessionId 前 8 位
+  assert.match(text, /排查登录问题/)
+  assert.match(text, /请你排查登录失败的日志/)
+  assert.match(text, /sess-zzz/)
+  // 工作区过滤照旧生效：关键词不命中工作区时列表为空
+  assert.match(text, /没有匹配的项/)
+
+  // 清空查询：结果区消失，且不再发请求
+  typeQuery(vdom, '')
+  vdom = render(page)
+  assert.equal(textOf(vdom).includes('会话匹配'), false)
+  await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_WAIT))
+  assert.equal(fake.calls.length, 1, '清空查询不应再发请求')
+})
+
+test('会话搜索：点击一条结果用对应 sessionId 调 openSession', async () => {
+  const mod = freshModule()
+  makeHost(WORKSPACES, CONFIG)
+  const fake = makeSessions(() => okResult([
+    { sessionId: 'sess-abcdef123456', snippet: '……请你排查登录失败的日志……' },
+    { sessionId: 'sess-zzzz99998888', snippet: '……另一个命中……' },
+  ]), HIT_ROWS)
+  const opened = []
+  const page = () => mod.WorkspaceOrderPage({
+    sessions: fake.service,
+    uiWorkspace: { openSession: (id) => opened.push(id) },
+  })
+
+  let vdom = render(page)
+  await settle()
+  vdom = render(page)
+  typeQuery(vdom, '登录')
+  await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_WAIT))
+  await settle()
+  vdom = render(page)
+
+  const hits = collect(vdom, (node) => node.props && node.props.className === 'wo-hit')
+  assert.equal(hits.length, 2, '应渲染两条会话结果')
+
+  hits[1].props.onClick()
+  assert.deepEqual(opened, ['sess-zzzz99998888'])
+
+  hits[0].props.onClick()
+  assert.deepEqual(opened, ['sess-zzzz99998888', 'sess-abcdef123456'])
+})
+
+test('会话搜索：没有 sessions 服务时面板照常渲染，会话区不出现', async () => {
+  const mod = freshModule()
+  makeHost(WORKSPACES, { version: 1, pinned: [], aliases: {}, familyColors: {} })
+
+  let vdom = render(mod.WorkspaceOrderPage)
+  await settle()
+  vdom = render(mod.WorkspaceOrderPage)
+
+  const text = textOf(vdom)
+  assert.match(text, /工作区管理/)
+  assert.match(text, /广排\/psgs-server/)
+  assert.equal(text.includes('会话匹配'), false)
+
+  // 键入关键词也不能抛错，且仍然没有会话区
+  typeQuery(vdom, 'psgs')
+  vdom = render(mod.WorkspaceOrderPage)
+  assert.equal(textOf(vdom).includes('会话匹配'), false)
+  assert.match(textOf(vdom), /广排\/psgs-server/)
+})
+
+test('会话搜索：连续输入只搜最后一次，新输入中止上一次请求', async () => {
+  const mod = freshModule()
+  makeHost(WORKSPACES, CONFIG)
+  const signals = []
+  // 第一次搜索永不落地，用来观察它是否被后来的输入 abort 掉
+  const service = {
+    searchResultLimit: 20,
+    search: (query, signal) => {
+      signals.push({ query, signal })
+      if (query === '登') return new Promise(() => {})
+      return okResult([{ sessionId: 'sess-abcdef123456', snippet: '……命中……' }])
+    },
+    list: { getSnapshot: () => ({ items: HIT_ROWS }) },
+  }
+  const page = () => mod.WorkspaceOrderPage({
+    sessions: service,
+    uiWorkspace: { openSession: () => {} },
+  })
+
+  let vdom = render(page)
+  await settle()
+  vdom = render(page)
+
+  // 防抖窗口内的连续两次输入：只有最后一次发请求
+  typeQuery(vdom, '登录')
+  vdom = render(page)
+  typeQuery(vdom, '登')
+  vdom = render(page)
+  await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_WAIT))
+  await settle()
+  assert.equal(signals.length, 1, '防抖应合并成一次请求')
+  assert.equal(signals[0].query, '登')
+
+  // 再输入一次：前一次仍在飞行中的请求必须被 abort
+  typeQuery(vdom, '登录')
+  assert.equal(signals[0].signal.aborted, true, '新输入应中止上一次请求')
+  assert.equal(signals.length, 1, '防抖窗口内还不该发新请求')
+  await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_WAIT))
+  await settle()
+  vdom = render(page)
+  assert.equal(signals.length, 2)
+  assert.equal(signals[1].query, '登录')
+  assert.match(textOf(vdom), /会话匹配（1）/)
+})

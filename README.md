@@ -118,6 +118,16 @@ dsh --profile web --dump-config | grep -A2 workspace-order
 4. 点「撤回别名（n）」把它们改回去。
 5. 面板顶部有搜索框和「刷新」。
 
+### 搜索（工作区 + 会话）
+
+搜索框除了过滤工作区列表，还会同时搜会话：输入关键词后（250ms 防抖，旧请求会被中止），
+列表上方出现「会话匹配（n）」区，每条显示会话标题与命中片段，点一下就打开该会话。
+
+- 会话搜索由外壳的 `sessions` 服务提供（`sessions.search`），打开会话用 `uiWorkspace.openSession`。
+- 这两个服务只在装了 `dsh-api-session-controller` 与 `dsh-client-ui-workspace` 的部署里才有；
+  取不到时会话区直接不渲染，面板其余部分照常用（搜索框退化成只过滤工作区）。
+- 结果上限是外壳的 `searchResultLimit`（20 条），超出时标题右侧会提示「仅显示前 n 条」。
+
 ### 配置文件
 
 `~/.dsh/storages/workspace-order.json`
