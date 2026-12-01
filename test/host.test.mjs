@@ -251,11 +251,11 @@ describe('store.js：原子写、读写往返、坏数据回退', () => {
 
 // ---- handler 层：假 ctx 驱动真实路由表 ----
 
-function fakeRequest(method, body) {
+function fakeRequest(method, body, headers) {
   const text = body === undefined ? '' : JSON.stringify(body);
   return {
     method,
-    headers: { 'content-type': 'application/json' },
+    headers: { 'content-type': 'application/json', host: '127.0.0.1:3080', ...headers },
     async *[Symbol.asyncIterator]() {
       if (text !== '') yield Buffer.from(text, 'utf8');
     },
@@ -600,9 +600,63 @@ describe('路由层：假 ctx 驱动 4 个 handler', () => {
     const configFile = path.join(await tempDir(), 'workspace-order.json');
     const table = new Map(makeRoutes({ controller: () => controller, configFile }).map((route) => [route.path, route]));
     const res = fakeResponse();
-    const req = { method: 'POST', headers: {}, async *[Symbol.asyncIterator]() { yield Buffer.from('{oops', 'utf8'); } };
+    const req = { method: 'POST', headers: { host: '127.0.0.1:3080' }, async *[Symbol.asyncIterator]() { yield Buffer.from('{oops', 'utf8'); } };
     await table.get(ROUTE_PATHS.order).handler(req, res);
     assert.equal(res.statusCode, 400);
     assertErrorBody(JSON.parse(res.payload), 'invalid-request');
   });
+});
+
+// ---- 围栏：路由只服务本机同源页面 ----
+// 这四条路由会改工作区标题与顺序，没有围栏的话任何网页都能跨站打本机。
+test('围栏：缺 Host 头一律 403', async () => {
+  const { controller } = fakeController();
+  const configFile = path.join(await tempDir(), 'workspace-order.json');
+  const table = new Map(makeRoutes({ controller: () => controller, configFile }).map((route) => [route.path, route]));
+  const res = fakeResponse();
+  const req = { method: 'GET', headers: {} };
+  await table.get(ROUTE_PATHS.state).handler(req, res);
+  assert.equal(res.statusCode, 403);
+  assertErrorBody(JSON.parse(res.payload), 'forbidden');
+});
+
+test('围栏：跨站 Origin 拒绝，同源 Origin 放行', async () => {
+  const { controller } = fakeController();
+  const configFile = path.join(await tempDir(), 'workspace-order.json');
+  const table = new Map(makeRoutes({ controller: () => controller, configFile }).map((route) => [route.path, route]));
+
+  const evil = fakeResponse();
+  await table.get(ROUTE_PATHS.state).handler(
+    { method: 'GET', headers: { host: '127.0.0.1:3080', origin: 'https://evil.example' } },
+    evil,
+  );
+  assert.equal(evil.statusCode, 403);
+
+  const same = fakeResponse();
+  await table.get(ROUTE_PATHS.state).handler(
+    { method: 'GET', headers: { host: '127.0.0.1:3080', origin: 'http://127.0.0.1:3080' } },
+    same,
+  );
+  assert.equal(same.statusCode, 200);
+});
+
+test('围栏：非回环 Host 与 cross-site 抓取元数据都拒绝', async () => {
+  const { controller } = fakeController();
+  const configFile = path.join(await tempDir(), 'workspace-order.json');
+  const table = new Map(makeRoutes({ controller: () => controller, configFile }).map((route) => [route.path, route]));
+
+  const foreign = fakeResponse();
+  await table.get(ROUTE_PATHS.state).handler({ method: 'GET', headers: { host: 'example.com' } }, foreign);
+  assert.equal(foreign.statusCode, 403);
+
+  const crossSite = fakeResponse();
+  await table.get(ROUTE_PATHS.state).handler(
+    { method: 'GET', headers: { host: '127.0.0.1:3080', 'sec-fetch-site': 'cross-site' } },
+    crossSite,
+  );
+  assert.equal(crossSite.statusCode, 403);
+
+  const localhost = fakeResponse();
+  await table.get(ROUTE_PATHS.state).handler({ method: 'GET', headers: { host: 'localhost:3080' } }, localhost);
+  assert.equal(localhost.statusCode, 200);
 });
