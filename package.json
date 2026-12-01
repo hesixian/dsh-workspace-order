@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-order",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "DSH Web 侧栏的工作区排序管理器：大面板拖拽排序、置顶区、重名目录加父目录前缀、按项目族配色，顺序直接写回 Host registry。",
   "license": "MIT",
   "author": "hesixian",
