@@ -31,6 +31,13 @@ jobs:
         with:
           node-version: 22
 
+      # 关键：OIDC trusted publishing 需要 npm >= 11.5.1，而 node 22 自带的 npm 是 10.x。
+      # 不升 npm，npm publish 会退回到需要 token 的老路并因缺少凭据失败。
+      - name: 升级 npm（OIDC 要求 >= 11.5.1）
+        run: |
+          npm install -g npm@11
+          npm --version
+
       # 用 registry.npmjs.org 直接确认，不走本地 npm 配置
       - name: tag 与 package.json 版本必须一致
         run: |
