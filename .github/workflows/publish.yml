@@ -45,5 +45,18 @@ jobs:
       - name: 测试
         run: node --test
 
+      # 首发是人工批准的（staged），所以打 v0.1.0 这类"已经发过"的 tag 不应报错。
+      - name: 这个版本是否已经在 registry 上
+        id: exists
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if npm view "dsh-workspace-order@${version}" version --registry=https://registry.npmjs.org/ >/dev/null 2>&1; then
+            echo "already=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::dsh-workspace-order@${version} 已存在于 registry，跳过发布"
+          else
+            echo "already=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: 发布（OIDC + provenance）
+        if: steps.exists.outputs.already != 'true'
         run: npm publish --provenance --access public
