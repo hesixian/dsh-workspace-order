@@ -454,3 +454,44 @@ test('会话搜索：连续输入只搜最后一次，新输入中止上一次�
   assert.equal(signals[1].query, '登录')
   assert.match(textOf(vdom), /会话匹配（1）/)
 })
+
+// ---- 插件装配：取不到的服务必须降级，不能让槽位崩掉 ----
+// 真实外壳里，ctx.sessions 这类属性访问在没声明 inject 时会直接抛
+// "Cannot get property ... without inject"；inject 回调要跑在渲染期，
+// 一旦它抛，整个 main 槽位就崩成空白面板（0.1.1 的真实事故）。
+function guardedCtx(services) {
+  const own = {
+    slots: {
+      register: () => () => {},
+      inject: (_key, callback) => callback(),
+    },
+    effect: (fn) => { fn() },
+    get: (name) => services[name],
+    ...services,
+  }
+  return new Proxy(own, {
+    get(target, prop) {
+      if (prop in target) return target[prop]
+      throw new Error('Cannot get property "' + String(prop) + '" without inject')
+    },
+    has: (target, prop) => prop in target,
+  })
+}
+
+test('装配：外壳拒绝未声明的服务时，main 槽位的 inject 不抛错', () => {
+  const mod = loadModule()
+  const registered = []
+  const ctx = guardedCtx({})
+  ctx.slots.register = (...args) => { registered.push(args); return () => {} }
+  mod.apply(ctx)
+
+  const main = registered.find(([options]) => options.name === 'main')
+  assert.ok(main, '没注册 main 槽位')
+  const injected = main[0].inject()
+  assert.equal(injected.sessions, undefined, '拿不到 sessions 应降级为 undefined')
+  assert.equal(injected.uiWorkspace, undefined, '拿不到 uiWorkspace 应降级为 undefined')
+
+  const panellist = registered.find(([options]) => options.name === 'sidebar.panellist')
+  assert.ok(panellist, '没注册侧栏导航项')
+  assert.equal(panellist[0].label(), '工作区')
+})
