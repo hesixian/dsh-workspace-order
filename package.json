@@ -1,6 +1,6 @@
 {
   "name": "dsh-workspace-order",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "DSH Web 侧栏的工作区排序管理器：大面板拖拽排序、置顶区、重名目录加父目录前缀、按项目族配色，顺序直接写回 Host registry。",
   "license": "MIT",
   "author": "hesixian",
@@ -49,10 +49,12 @@
     },
     "client": {
       "inject": [
+        "@deepseek-ai/dsh-api-session-controller",
         "@deepseek-ai/dsh-client-ui-layout",
         "@deepseek-ai/dsh-client-ui-renderer",
         "@deepseek-ai/dsh-client-ui-sidebar",
-        "@deepseek-ai/dsh-client-ui-slots"
+        "@deepseek-ai/dsh-client-ui-slots",
+        "@deepseek-ai/dsh-client-ui-workspace"
       ],
       "platform": "web"
     }
