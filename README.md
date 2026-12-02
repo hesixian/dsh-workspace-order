@@ -120,13 +120,18 @@ dsh --profile web --dump-config | grep -A2 workspace-order
 
 ### 搜索（工作区 + 会话）
 
-搜索框除了过滤工作区列表，还会同时搜会话：输入关键词后（250ms 防抖，旧请求会被中止），
-列表上方出现「会话匹配（n）」区，每条显示会话标题与命中片段，点一下就打开该会话。
+搜索框除了过滤工作区列表，还会同时匹配会话：输入关键词后列表上方出现「会话匹配（n）」区，
+每条显示会话标题，点一下就打开该会话。
 
-- 会话搜索由外壳的 `sessions` 服务提供（`sessions.search`），打开会话用 `uiWorkspace.openSession`。
-- 这两个服务只在装了 `dsh-api-session-controller` 与 `dsh-client-ui-workspace` 的部署里才有；
-  取不到时会话区直接不渲染，面板其余部分照常用（搜索框退化成只过滤工作区）。
-- 结果上限是外壳的 `searchResultLimit`（20 条），超出时标题右侧会提示「仅显示前 n 条」。
+- 会话匹配是**纯本地计算**：读外壳 `sessions` 服务的会话列表快照（会话元数据的权威），
+  按标题过滤，和侧栏原生搜索同一套数据、同一套语义——没有往返、没有防抖、没有等待。
+- 打开会话用 `uiWorkspace.openSession`。这两个服务只在装了 `dsh-api-session-controller`
+  与 `dsh-client-ui-workspace` 的部署里才有；取不到时会话区直接不渲染，面板其余部分照常用
+  （搜索框退化成只过滤工作区）。
+- 刻意**不用** `sessions.search`：那是 Host 的全文消息索引，DSH 默认关闭（`openAt: never`），
+  打开后首次搜索还要把整个会话库重建进 `:memory:` 索引——几百个会话就要等几十秒，
+  对一个侧栏输入框不划算。
+- 结果上限 20 条，达到上限时标题右侧提示「仅显示前 n 条」。
 
 ### 配置文件
 

@@ -276,33 +276,6 @@ const WORKSPACES = [
 ]
 const CONFIG = { version: 1, pinned: [], aliases: {}, familyColors: {} }
 
-/** 比防抖窗口多留一点余量，避免用例在慢机器上卡在边界。 */
-const DEBOUNCE_WAIT = 320
-
-/** 假 sessions 服务：search 记录调用，list 只提供标题快照。 */
-function makeSessions(handler, rows) {
-  const calls = []
-  return {
-    calls,
-    service: {
-      searchResultLimit: 20,
-      search: (query, signal) => {
-        calls.push({ query, signal })
-        return handler(query)
-      },
-      list: { getSnapshot: () => ({ items: rows }) },
-    },
-  }
-}
-
-const HIT_ROWS = [
-  { sessionId: 'sess-abcdef123456', title: '排查登录问题' },
-]
-
-function okResult(items, hasMore = false) {
-  return Promise.resolve({ ok: true, value: { items, hasMore } })
-}
-
 /** 输入框按 value 触发 onChange，模拟真实键入。 */
 function typeQuery(vdom, value) {
   const input = collect(vdom, (node) => node.type === 'input')[0]
@@ -310,65 +283,57 @@ function typeQuery(vdom, value) {
   input.props.onChange({ target: { value } })
 }
 
-test('会话搜索：有关键词时渲染「会话匹配」区，空查询不发请求', async () => {
+/** 会话行只给列表快照，标题过滤用的就是它。 */
+function sessionRows() {
+  return [
+    { sessionId: 'sess-abcdef123456', title: '排查登录问题' },
+    { sessionId: 'sess-zzzz99998888', title: '登录接口超时' },
+    { sessionId: 'sess-qqqq77776666', title: '无关的会话' },
+  ]
+}
+
+test('会话匹配：按标题从列表快照过滤，空查询不出现', async () => {
   const mod = freshModule()
   makeHost(WORKSPACES, CONFIG)
-  const fake = makeSessions(() => okResult([
-    { sessionId: 'sess-abcdef123456', snippet: '……请你排查登录失败的日志……' },
-    { sessionId: 'sess-zzzz99998888', snippet: '……另一个命中……' },
-  ]), HIT_ROWS)
-  const opened = []
-  const uiWorkspace = { openSession: (id) => opened.push(id) }
-  const page = () => mod.WorkspaceOrderPage({ sessions: fake.service, uiWorkspace })
+  let hostSearchCalls = 0
+  const service = {
+    // 全文检索是被刻意绕开的：调它就该让用例失败
+    search: () => { hostSearchCalls += 1; return Promise.resolve({ ok: true, value: { items: [] } }) },
+    list: { getSnapshot: () => ({ items: sessionRows() }) },
+  }
+  const page = () => mod.WorkspaceOrderPage({ sessions: service, uiWorkspace: { openSession: () => {} } })
 
   let vdom = render(page)
   await settle()
   vdom = render(page)
-
-  // 空查询：不发搜索请求，也不渲染会话区
-  assert.equal(fake.calls.length, 0, '空查询不应发搜索请求')
-  assert.equal(textOf(vdom).includes('会话匹配'), false)
+  assert.equal(textOf(vdom).includes('会话匹配'), false, '空查询不应渲染会话区')
 
   typeQuery(vdom, '登录')
   vdom = render(page)
-  // 防抖窗口内还没发请求
-  assert.equal(fake.calls.length, 0, '防抖窗口内不应发请求')
 
-  await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_WAIT))
-  await settle()
-  vdom = render(page)
-
-  assert.equal(fake.calls.length, 1)
-  assert.equal(fake.calls[0].query, '登录')
-  assert.ok(fake.calls[0].signal, '搜索应带上 AbortSignal')
-
+  // 纯本地计算：键入后当次渲染就有结果，不需要等任何异步
   const text = textOf(vdom)
   assert.match(text, /会话匹配（2）/)
-  // 标题来自列表快照；快照里没有该会话时退回 sessionId 前 8 位
   assert.match(text, /排查登录问题/)
-  assert.match(text, /请你排查登录失败的日志/)
-  assert.match(text, /sess-zzz/)
-  // 工作区过滤照旧生效：关键词不命中工作区时列表为空
-  assert.match(text, /没有匹配的项/)
+  assert.match(text, /登录接口超时/)
+  assert.equal(text.includes('无关的会话'), false, '不命中的会话不应出现')
+  assert.match(text, /没有匹配的项/, '工作区过滤照旧生效')
+  assert.equal(hostSearchCalls, 0, '不应调用 Host 的全文检索')
 
-  // 清空查询：结果区消失，且不再发请求
   typeQuery(vdom, '')
   vdom = render(page)
   assert.equal(textOf(vdom).includes('会话匹配'), false)
-  await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_WAIT))
-  assert.equal(fake.calls.length, 1, '清空查询不应再发请求')
 })
 
-test('会话搜索：点击一条结果用对应 sessionId 调 openSession', async () => {
+test('会话匹配：点一条结果用对应 sessionId 调 openSession', async () => {
   const mod = freshModule()
   makeHost(WORKSPACES, CONFIG)
-  const fake = makeSessions(() => okResult([
-    { sessionId: 'sess-abcdef123456', snippet: '……请你排查登录失败的日志……' },
-    { sessionId: 'sess-zzzz99998888', snippet: '……另一个命中……' },
-  ]), HIT_ROWS)
   const opened = []
+  const service = {
+    list: { getSnapshot: () => ({ items: sessionRows() }) },
+  }
   const page = () => mod.WorkspaceOrderPage({
-    sessions: fake.service,
+    sessions: service,
     uiWorkspace: { openSession: (id) => opened.push(id) },
   })
 
@@ -376,8 +341,6 @@ test('会话搜索：点击一条结果用对应 sessionId 调 openSession', asy
   await settle()
   vdom = render(page)
   typeQuery(vdom, '登录')
-  await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_WAIT))
-  await settle()
   vdom = render(page)
 
   const hits = collect(vdom, (node) => node.props && node.props.className === 'wo-hit')
@@ -410,19 +373,18 @@ test('会话搜索：没有 sessions 服务时面板照常渲染，会话区不�
   assert.match(textOf(vdom), /广排\/psgs-server/)
 })
 
-test('会话搜索：连续输入只搜最后一次，新输入中止上一次请求', async () => {
+test('会话匹配：byId 形状的快照也认，缺标题时退回 id 前缀', async () => {
   const mod = freshModule()
   makeHost(WORKSPACES, CONFIG)
-  const signals = []
-  // 第一次搜索永不落地，用来观察它是否被后来的输入 abort 掉
   const service = {
-    searchResultLimit: 20,
-    search: (query, signal) => {
-      signals.push({ query, signal })
-      if (query === '登') return new Promise(() => {})
-      return okResult([{ sessionId: 'sess-abcdef123456', snippet: '……命中……' }])
+    list: {
+      getSnapshot: () => ({
+        byId: {
+          'sess-byid-1234abcd': { title: '按 id 记录的登录会话' },
+          'sess-noname-5678efgh': {},
+        },
+      }),
     },
-    list: { getSnapshot: () => ({ items: HIT_ROWS }) },
   }
   const page = () => mod.WorkspaceOrderPage({
     sessions: service,
@@ -433,26 +395,14 @@ test('会话搜索：连续输入只搜最后一次，新输入中止上一次�
   await settle()
   vdom = render(page)
 
-  // 防抖窗口内的连续两次输入：只有最后一次发请求
   typeQuery(vdom, '登录')
   vdom = render(page)
-  typeQuery(vdom, '登')
-  vdom = render(page)
-  await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_WAIT))
-  await settle()
-  assert.equal(signals.length, 1, '防抖应合并成一次请求')
-  assert.equal(signals[0].query, '登')
+  assert.match(textOf(vdom), /按 id 记录的登录会话/)
 
-  // 再输入一次：前一次仍在飞行中的请求必须被 abort
-  typeQuery(vdom, '登录')
-  assert.equal(signals[0].signal.aborted, true, '新输入应中止上一次请求')
-  assert.equal(signals.length, 1, '防抖窗口内还不该发新请求')
-  await new Promise((resolve) => setTimeout(resolve, DEBOUNCE_WAIT))
-  await settle()
+  typeQuery(vdom, 'sess-non')
   vdom = render(page)
-  assert.equal(signals.length, 2)
-  assert.equal(signals[1].query, '登录')
   assert.match(textOf(vdom), /会话匹配（1）/)
+  assert.match(textOf(vdom), /sess-non/, '没有标题时退回 id 前缀')
 })
 
 // ---- 插件装配：取不到的服务必须降级，不能让槽位崩掉 ----
