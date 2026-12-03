@@ -179,6 +179,25 @@ describe('store.js：原子写、读写往返、坏数据回退', () => {
     assert.ok(storagePath().endsWith(path.join('.dsh', 'storages', 'workspace-order.json')));
   });
 
+  test('DSH_HOME 优先：它指向的就是 home 本身，不再套一层 .dsh', () => {
+    const previous = process.env.DSH_HOME;
+    try {
+      process.env.DSH_HOME = '/tmp/isolated-home';
+      assert.equal(storagePath(), path.join('/tmp/isolated-home', 'storages', 'workspace-order.json'));
+
+      // 空白值等于没设
+      process.env.DSH_HOME = '   ';
+      assert.ok(storagePath().endsWith(path.join('.dsh', 'storages', 'workspace-order.json')));
+
+      // 显式传 home 时仍按老契约算，不受 DSH_HOME 影响
+      process.env.DSH_HOME = '/tmp/isolated-home';
+      assert.equal(storagePath('/home/someone'), path.join('/home/someone', '.dsh', 'storages', 'workspace-order.json'));
+    } finally {
+      if (previous === undefined) delete process.env.DSH_HOME;
+      else process.env.DSH_HOME = previous;
+    }
+  });
+
   test('写读往返：规范化后原样读回', async () => {
     const file = path.join(await tempDir(), 'workspace-order.json');
     const config = {

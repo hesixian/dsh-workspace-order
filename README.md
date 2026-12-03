@@ -4,24 +4,28 @@ DSH（DeepSeek Harness）Web 侧栏的**工作区排序管理器**：在一个�
 
 零构建、零运行时依赖——`lib/` 就是源码。
 
+![工作区管理面板](docs/images/panel.png)
+
+> 截图为演示数据：9 个工作区里两组重名（`acme-api`、`demo-gateway`），点过「重名治理」后变成 `父目录/目录名`，左侧原生侧栏同步跟随。
+
 ## 为什么需要它
 
 DSH 原生侧栏的工作区行只显示 `title`（默认等于目录 basename），调整顺序只有「在窄侧栏里盲拖」这一条路。一个人同时开几十个项目时，这条路走不通：
 
 - 列表长，拖一次要滚半天，没有「置顶 / 移到顶部 / 移到末尾」这类快捷操作；
-- 同名目录彻底分不清——运维/业务模块高度相似，到处都叫 `service`、`psgs-server`。
+- 同名目录彻底分不清——运维/业务模块高度相似，到处都叫 `service`、`code-server`。
 
-实测一台开发机的 `~/.dsh/storages/workspace.json`：**48 个工作区、40 个唯一 basename、48/48 的 `title` 等于目录名**，其中 `psgs-server` × 7、`ewater-ms` × 3 —— 侧栏里就是 7 行一模一样的 `psgs-server`。
+实测一台开发机的 `~/.dsh/storages/workspace.json`：**几十个工作区里近九成的 `title` 就等于目录名**，同一个多模块仓库能出现七八行一模一样的 `service` —— 靠标题根本分不清谁是谁。
 
 ## 功能
 
 | 能力 | 说明 |
 |---|---|
-| 大面板拖拽排序 | 平铺列表，48 行一次拖到位；落点按行高中线判定，不只是「拖进分组」 |
+| 大面板拖拽排序 | 平铺列表，几十行一屏内拖到位；落点按行高中线判定，不只是「拖进分组」 |
 | ★ 置顶区 | 置顶的工作区固定在列表最上方，同时被推到 Host 顺序的前面，原生侧栏一致 |
 | 快捷移动 | 每行悬停给出「置顶 / 上移 / 下移 / 移到顶部 / 移到末尾」 |
 | 重名治理 | 一键把重名的标题改成 `父目录/目录名`；**幂等**，重复点不会套娃；原名记录在案可撤回 |
-| 族色 | 族 = 路径的父目录名（`D:\code\滨州\psgs-server` → `滨州`），按族名稳定 hash 取色，零配置；面板里可覆盖 |
+| 族色 | 族 = 路径的父目录名（`D:\code\项目1\code-server` → `项目1`），按族名稳定 hash 取色，零配置；面板里可覆盖 |
 | 搜索 | 按路径 / 标题 / 族过滤 |
 | 撤回别名 | 逐条还原，撞名的跳过并在提示条汇总（原因见「已知限制」） |
 
@@ -135,13 +139,13 @@ dsh --profile web --dump-config | grep -A2 workspace-order
 
 ### 配置文件
 
-`~/.dsh/storages/workspace-order.json`
+`~/.dsh/storages/workspace-order.json`（设了 `DSH_HOME` 时落在 `$DSH_HOME/storages/`，跟着 DSH 的 home 走）
 
 ```json
 {
   "version": 1,
   "pinned": ["workspace-xxxx"],
-  "aliases": { "workspace-xxxx": { "original": "psgs-server", "current": "滨州/psgs-server" } },
+  "aliases": { "workspace-xxxx": { "original": "code-server", "current": "滨州/code-server" } },
   "familyColors": { "滨州": "#7c5cff" }
 }
 ```
@@ -212,7 +216,7 @@ docs/             设计文档
 ## 已知限制
 
 - **撤回只能部分还原**。Host 的 `rename` 强制标题唯一，而重名工作区的原名本来就不唯一
-  （7 个 `psgs-server`）：能还原的还原，撞名的保留 `父目录/目录名` 形式，并在提示条里写清楚还剩几个。
+  （7 个 `code-server`）：能还原的还原，撞名的保留 `父目录/目录名` 形式，并在提示条里写清楚还剩几个。
   再点一次「重名治理」可以把这些重新整理回不撞名的形式，所以是可来回收敛的。
 - **需要重启 Host**。插件行只在 `dsh web` 启动时装配，改完 profile 不重启不会生效。
 - **触屏不友好**。行内按钮靠 `:hover` / `:focus-within` 显示，桌面 Web 与桌面端为主。
