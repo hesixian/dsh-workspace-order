@@ -53,7 +53,7 @@ const react = {
 }
 
 /** 把 bundle 交给它自己的 module loader，返回模块导出。 */
-function loadModule() {
+function loadModule(nativeRows = []) {
   let captured = null
   const requireModule = (name) => {
     if (name === 'react') return react
@@ -67,6 +67,7 @@ function loadModule() {
     head: { appendChild() {} },
     createElement: () => ({ setAttribute() {}, textContent: '' }),
     querySelector: () => null,
+    querySelectorAll: (selector) => (selector === '[data-row-key]' ? nativeRows : []),
   }
   new Function('window', 'document', SOURCE)(sandboxWindow, sandboxDocument)
   return captured
@@ -164,12 +165,12 @@ function makeHost(workspaces, config) {
   return server
 }
 
-function freshModule() {
+function freshModule(nativeRows = []) {
   hooks = []
   cursor = 0
   effects = []
   effectFlags = []
-  return loadModule()
+  return loadModule(nativeRows)
 }
 
 test('撤回别名：撞名只跳过那一条，不整批回滚', async () => {
@@ -325,8 +326,9 @@ test('会话匹配：按标题从列表快照过滤，空查询不出现', async
   assert.equal(textOf(vdom).includes('会话匹配'), false)
 })
 
-test('会话匹配：点一条结果用对应 sessionId 调 openSession', async () => {
-  const mod = freshModule()
+test('会话匹配：点一条结果用对应 sessionId 调 openSession 并高亮左侧原生会话行', async () => {
+  const nativeHit = fakeNativeRow('session:sess-zzzz99998888')
+  const mod = freshModule([nativeHit])
   makeHost(WORKSPACES, CONFIG)
   const opened = []
   const service = {
@@ -348,6 +350,8 @@ test('会话匹配：点一条结果用对应 sessionId 调 openSession', async 
 
   hits[1].props.onClick()
   assert.deepEqual(opened, ['sess-zzzz99998888'])
+  assert.equal(nativeHit.scrolled, true, '左侧对应的原生会话行应滚进视野')
+  assert.equal(nativeHit.classList.contains('wo-native-flash'), true, '左侧对应的原生会话行应闪一下高亮')
 
   hits[0].props.onClick()
   assert.deepEqual(opened, ['sess-zzzz99998888', 'sess-abcdef123456'])
@@ -444,4 +448,139 @@ test('装配：外壳拒绝未声明的服务时，main 槽位的 inject 不抛�
   const panellist = registered.find(([options]) => options.name === 'sidebar.panellist')
   assert.ok(panellist, '没注册侧栏导航项')
   assert.equal(panellist[0].label(), '工作区')
+})
+
+// ---- 点击定位：筛选后点工作区行 / 会话行，切到目标并把左侧原生行滚进视野高亮 ----
+
+/** 左侧原生会话树一行的替身：外壳真实 DOM 用 data-row-key 标记行。 */
+function fakeNativeRow(key) {
+  const classes = new Set()
+  return {
+    key,
+    scrolled: false,
+    getAttribute(name) { return name === 'data-row-key' ? key : null },
+    scrollIntoView() { this.scrolled = true },
+    classList: {
+      add(name) { classes.add(name) },
+      remove(name) { classes.delete(name) },
+      contains(name) { return classes.has(name) },
+    },
+  }
+}
+
+const TWO_WORKSPACES = [
+  { id: 'a', path: 'D:\\code\\广排\\psgs-server', title: '广排/psgs-server', family: '广排', sessionCount: 1 },
+  { id: 'b', path: 'D:\\code\\滨州\\psgs-server', title: '滨州/psgs-server', family: '滨州', sessionCount: 1 },
+]
+
+function workspaceRowsOf(vdom) {
+  return collect(vdom, (node) => node.props && typeof node.props.className === 'string'
+    && node.props.className.split(' ').indexOf('wo-row') >= 0)
+}
+
+test('工作区行：筛选后点标题用 openWorkspace 打开，并给左侧原生行滚动+高亮', async () => {
+  const nativeA = fakeNativeRow('workspace:a')
+  const nativeB = fakeNativeRow('workspace:b')
+  const mod = freshModule([nativeA, nativeB])
+  makeHost(TWO_WORKSPACES, CONFIG)
+  const opened = []
+  const page = () => mod.WorkspaceOrderPage({
+    uiWorkspace: { openWorkspace: async (id) => { opened.push(id) }, openSession: () => {} },
+  })
+
+  let vdom = render(page)
+  await settle()
+  vdom = render(page)
+  typeQuery(vdom, '滨州')
+  vdom = render(page)
+
+  const rows = workspaceRowsOf(vdom)
+  assert.equal(rows.length, 1, '筛选后只剩滨州一条工作区行')
+  assert.equal(textOf(rows[0]).includes('滨州/psgs-server'), true)
+
+  const title = collect(rows[0], (node) => node.type === 'button' && node.props.className === 'wo-title-btn')[0]
+  assert.ok(title, '工作区标题应可点击')
+  assert.ok(title.props.title.indexOf('点击打开该工作区') >= 0)
+  title.props.onClick({ stopPropagation() {} })
+  await settle()
+  vdom = render(page)
+
+  assert.deepEqual(opened, ['b'], '只应打开被点击的工作区')
+  assert.equal(nativeB.scrolled, true, '左侧对应的原生行应滚进视野')
+  assert.equal(nativeB.classList.contains('wo-native-flash'), true, '左侧对应的原生行应闪一下高亮')
+  assert.equal(nativeA.scrolled, false)
+  assert.equal(nativeA.classList.contains('wo-native-flash'), false)
+  const activeRows = workspaceRowsOf(vdom).filter((row) => row.props.className.indexOf('is-active') >= 0)
+  assert.equal(activeRows.length, 1, '面板内点击过的行应留高亮')
+  assert.equal(textOf(activeRows[0]).includes('滨州/psgs-server'), true)
+})
+
+test('工作区行：点整行也能打开；行内按钮阻止冒泡，不触发打开', async () => {
+  const nativeA = fakeNativeRow('workspace:a')
+  const mod = freshModule([nativeA])
+  makeHost(TWO_WORKSPACES, CONFIG)
+  const opened = []
+  const page = () => mod.WorkspaceOrderPage({
+    uiWorkspace: { openWorkspace: async (id) => { opened.push(id) }, openSession: () => {} },
+  })
+
+  let vdom = render(page)
+  await settle()
+  vdom = render(page)
+
+  const pin = buttonByText(workspaceRowsOf(vdom)[0], '置顶')
+  let stopped = false
+  await pin.props.onClick({ stopPropagation() { stopped = true } })
+  await settle()
+  assert.equal(stopped, true, '行内按钮应阻止冒泡到行')
+  assert.deepEqual(opened, [], '行内操作不应打开工作区')
+
+  vdom = render(page)
+  const row = workspaceRowsOf(vdom)[0]
+  row.props.onMouseDown()
+  row.props.onClick({})
+  await settle()
+  assert.deepEqual(opened, ['a'], '点整行应打开对应工作区')
+  assert.equal(nativeA.scrolled, true)
+  assert.equal(nativeA.classList.contains('wo-native-flash'), true)
+})
+
+test('工作区行：拿不到 uiWorkspace 时仍定位左侧、面板内高亮并提示', async () => {
+  const nativeA = fakeNativeRow('workspace:a')
+  const mod = freshModule([nativeA])
+  makeHost([WORKSPACES[0]], CONFIG)
+
+  let vdom = render(mod.WorkspaceOrderPage)
+  await settle()
+  vdom = render(mod.WorkspaceOrderPage)
+  typeQuery(vdom, 'psgs')
+  vdom = render(mod.WorkspaceOrderPage)
+
+  workspaceRowsOf(vdom)[0].props.onClick({})
+  vdom = render(mod.WorkspaceOrderPage)
+  assert.equal(nativeA.scrolled, true, '没有导航服务也应定位左侧原生行')
+  assert.equal(nativeA.classList.contains('wo-native-flash'), true)
+  assert.match(textOf(vdom), /当前外壳不支持直接打开工作区/)
+  const activeRows = workspaceRowsOf(vdom).filter((row) => row.props.className.indexOf('is-active') >= 0)
+  assert.equal(activeRows.length, 1, '面板内应留高亮')
+})
+
+test('工作区行：openWorkspace 失败时落到错误条，并仍定位左侧原生行', async () => {
+  const nativeA = fakeNativeRow('workspace:a')
+  const mod = freshModule([nativeA])
+  makeHost([WORKSPACES[0]], CONFIG)
+  const page = () => mod.WorkspaceOrderPage({
+    uiWorkspace: { openWorkspace: () => Promise.reject(new Error('boom')), openSession: () => {} },
+  })
+
+  let vdom = render(page)
+  await settle()
+  vdom = render(page)
+
+  workspaceRowsOf(vdom)[0].props.onClick({})
+  await settle()
+  vdom = render(page)
+  assert.match(textOf(vdom), /打开工作区失败：boom/)
+  assert.equal(nativeA.scrolled, true)
+  assert.equal(nativeA.classList.contains('wo-native-flash'), true)
 })
